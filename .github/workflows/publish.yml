@@ -1,4 +1,12 @@
-name: Publish to PyPI
+name: Release
+
+# Fork release pipeline (devinslick/sonicbit-python-sdk).
+#
+# Upstream publishes to PyPI; this fork cannot, so a tag builds the wheel and sdist
+# and attaches both to a GitHub Release. Downstreams pin the asset URL, e.g.
+#   sonicbit @ https://github.com/devinslick/sonicbit-python-sdk/releases/download/<tag>/<wheel>
+# Fork tags carry a local version suffix (v0.5.1+ds.1) so they never collide with an
+# upstream release of the same number.
 
 on:
     push:
@@ -12,18 +20,11 @@ jobs:
     ci:
         uses: ./.github/workflows/ci.yml
 
-    deploy:
+    release:
         needs: ci
-        name: Upload release to PyPI
-
+        name: Build and attach to the GitHub release
         runs-on: ubuntu-latest
-
-        environment:
-            name: pypi
-            url: https://pypi.org/p/sonicbit
-
         permissions:
-            id-token: write
             contents: write
 
         steps:
@@ -38,13 +39,19 @@ jobs:
             - name: Build package
               run: uv build
 
-            - name: Publish to PyPI
-              uses: pypa/gh-action-pypi-publish@release/v1
-              with:
-                  skip-existing: true
+            - name: Show artifacts
+              run: ls -l dist
 
-            - name: Create GitHub release
-              run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --generate-notes
+            - name: Create or update the GitHub release
+              run: |
+                  NOTES=$(printf '%s\n\n%s\n' \
+                    'Fork build of the SonicBit Python SDK (not published to PyPI). Pin the wheel asset URL below.' \
+                    'The +ds.N version suffix marks a fork build; see .github/workflows/publish.yml.')
+                  if gh release view "$TAG" >/dev/null 2>&1; then
+                    gh release upload "$TAG" dist/* --clobber
+                  else
+                    gh release create "$TAG" dist/* --generate-notes --title "$TAG" --notes "$NOTES"
+                  fi
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   TAG: ${{ github.ref_name }}
